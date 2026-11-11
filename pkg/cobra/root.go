@@ -484,7 +484,7 @@ func outputResults(addrs []string, results map[string]module.Result, dryRun bool
 
 	for _, addr := range successAddrs {
 		result := results[addr]
- 		if result.Change {
+		if result.Change {
 			Changedf("host:%s 执行成功 output:\n%s", addr, result.Output)
 		} else if dryRun {
 			Unchangedf("host:%s [dry-run] 预览:\n%s", addr, result.Output)
@@ -701,15 +701,19 @@ func PolishOutput(addrs []string, results map[string]module.Result) {
 			}
 
 			data := hostDataCache[ip]
- 			fmt.Print(HostHeader(ip))
+			fmt.Print(HostHeader(ip))
 
-			// 1. 输出标准字段
-			for _, f := range standardFields {
-				val := data[f.key]
+			// 多行值（如磁盘/挂载/网卡列表）续行缩进，保持可读
+			printField := func(name, val string) {
 				if val == "" {
 					val = "-"
 				}
-				fmt.Printf("%-10s: %s\n", f.name, val)
+				fmt.Printf("%-10s: %s\n", name, strings.ReplaceAll(unescapeCheckValue(val), "\n", "\n            "))
+			}
+
+			// 1. 输出标准字段
+			for _, f := range standardFields {
+				printField(f.name, data[f.key])
 			}
 			//  2. 收集并输出【自定义字段】
 			var customFields []string
@@ -722,11 +726,7 @@ func PolishOutput(addrs []string, results map[string]module.Result) {
 
 			if len(customFields) > 0 {
 				for _, k := range customFields {
-					val := data[k]
-					if val == "" {
-						val = "-"
-					}
-					fmt.Printf("%-10s: %s\n", k, val)
+					printField(k, data[k])
 				}
 			}
 		}
@@ -768,7 +768,7 @@ func PolishOutput(addrs []string, results map[string]module.Result) {
 			if val == "" {
 				val = "-"
 			}
-			row = append(row, val)
+			row = append(row, formatCellValue(val, outputFormat))
 		}
 
 		// 自定义字段
@@ -777,7 +777,7 @@ func PolishOutput(addrs []string, results map[string]module.Result) {
 			if val == "" {
 				val = "-"
 			}
-			row = append(row, val)
+			row = append(row, formatCellValue(val, outputFormat))
 		}
 		t.AppendRow(row)
 	}
@@ -809,7 +809,12 @@ func outputCheckJSON(addrs []string, results map[string]module.Result) {
 	for _, ip := range addrs {
 		res := results[ip]
 		if res.Success {
-			jsonData[ip] = parseCheckOutput(res.Output)
+			data := parseCheckOutput(res.Output)
+			// JSON 中多行值转为真实换行（序列化后仍是 \n 转义，单行文本）
+			for k, v := range data {
+				data[k] = unescapeCheckValue(v)
+			}
+			jsonData[ip] = data
 		} else {
 			jsonData[ip] = map[string]string{"_error": res.Error}
 		}
@@ -841,7 +846,7 @@ func renderHTML(t table.Writer) string {
 </html>`, htmlTable)
 }
 
-// 解析 key=value 格式
+// 解析 key=value 格式（保留值中的字面量 \n 转义，由展示/导出层决定如何还原）
 func parseCheckOutput(output string) map[string]string {
 	data := make(map[string]string)
 	lines := strings.Split(output, "\n")
@@ -856,4 +861,21 @@ func parseCheckOutput(output string) map[string]string {
 		data[k] = v
 	}
 	return data
+}
+
+// unescapeCheckValue 将值中的字面量 \n 还原为真实换行
+func unescapeCheckValue(v string) string {
+	return strings.ReplaceAll(v, "\\n", "\n")
+}
+
+// formatCellValue 按导出格式处理多行值：终端/MD/HTML 用真实换行（渲染层再转 <br/>），
+// CSV 用 "; " 拼接保持单元格单行，避免 Excel 出现折行。
+func formatCellValue(v, format string) string {
+	if !strings.Contains(v, "\\n") {
+		return v
+	}
+	if format == "csv" {
+		return strings.ReplaceAll(v, "\\n", "; ")
+	}
+	return unescapeCheckValue(v)
 }

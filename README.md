@@ -515,11 +515,13 @@ fastdp ping all
 | kernel | 内核 |
 | cpu_cores | CPU 核心 |
 | cpu_model | CPU 型号 |
+| isa | 指令集（x86: AVX2 / BMI2，缺一部署易异常） |
 | arch | 架构 |
 | mem | 内存 |
-| net | 网卡（含速率） |
+| net | 网卡（含速率，每卡一行） |
 | gateway | 网关 |
-| disk | 磁盘 |
+| disk | 磁盘（含 NVMe/SSD/HDD 类型，每盘一行） |
+| mount | 挂载使用率（真实存储，LVM/RAID 可见） |
 | firewall | 防火墙 |
 | selinux | SELinux |
 | swap | Swap |
@@ -559,6 +561,9 @@ echo "my_custom_field=hello"
 # 可选：加注解自定义中文表头与展示顺序
 # FASTDP_FIELD: app_version=应用版本
 echo "app_version=$(cat /opt/app/VERSION)"
+
+# 多行展示：值中用字面量 \n 分隔（终端/竖排分行；CSV 导出以 ; 拼接保持单行）
+echo "my_disks=$(lsblk -d -n -o NAME,SIZE | awk '{printf "%s%s", sep, $0; sep="\\n"}')"
 ```
 
 ![image-20260529175910671](./assets/check.png)
